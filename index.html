@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>即時語音輸入系統</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background-color: #ffffff;
+        }
+        .app-bar {
+            background-color: #2196F3;
+            color: white;
+            padding: 16px;
+            font-size: 20px;
+            font-weight: bold;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .control-panel {
+            background-color: #f5f5f5;
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            border-bottom: 1px solid #e0e0e0;
+            gap: 12px;
+        }
+        .control-panel label { font-size: 16px; color: #333; }
+        .slider { 
+            flex: 1; 
+            accent-color: #673AB7; /* 漂亮的紫色滑桿 */
+            cursor: pointer;
+        }
+        .font-size-text { font-size: 16px; font-weight: bold; min-width: 60px; text-align: right; }
+        .content-area {
+            flex: 1;
+            padding: 30px;
+            background-color: white;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+        #text-display {
+            color: #616161;
+            line-height: 1.5;
+            word-break: break-all;
+            font-weight: 500;
+        }
+        .button-panel {
+            padding: 24px;
+            background-color: #f9f9f9;
+            display: flex;
+            justify-content: space-evenly;
+            border-top: 1px solid #e0e0e0;
+        }
+        button {
+            padding: 12px 36px;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 20px; /* 圓角按鈕 */
+            cursor: pointer;
+            color: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+        }
+        button:active { transform: scale(0.95); opacity: 0.9; }
+        #btn-start { background-color: #4CAF50; } /* 綠色 */
+        #btn-stop { background-color: #FF9800; }  /* 橘色 */
+        #btn-clear { background-color: #FF5252; } /* 紅色 */
+    </style>
+</head>
+<body>
+
+    <div class="app-bar">即時語音輸入系統</div>
+
+    <div class="control-panel">
+        <label>文字大小：</label>
+        <input type="range" id="size-slider" class="slider" min="16" max="80" value="24">
+        <span id="size-value" class="font-size-text">24 px</span>
+    </div>
+
+    <div class="content-area">
+        <div id="text-display" style="font-size: 24px;">請按下「開始」並對著麥克風說話...</div>
+    </div>
+
+    <div class="button-panel">
+        <button id="btn-start">開始</button>
+        <button id="btn-stop">停止</button>
+        <button id="btn-clear">結束</button>
+    </div>
+
+    <script>
+ const textDisplay = document.getElementById('text-display');
+const btnStart = document.getElementById('btn-start');
+const btnStop = document.getElementById('btn-stop');
+const btnClear = document.getElementById('btn-clear');
+const slider = document.getElementById('size-slider');
+const sizeValue = document.getElementById('size-value');
+
+let recognition;
+let isListening = false;
+
+// 【核心改動】用來儲存已確認句子的陣列
+let sentenceHistory = [];
+
+slider.addEventListener('input', (e) => {
+    const size = e.target.value;
+    sizeValue.textContent = size + ' px';
+    textDisplay.style.fontSize = size + 'px';
+});
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'zh-TW'; 
+
+    recognition.onresult = (event) => {
+        let currentInterimText = ''; // 當前這句正在變動的字
+        
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            // 如果這句話講完了（斷句了）
+            if (event.results[i].isFinal) {
+                let finalSentence = event.results[i][0].transcript.trim();
+                if (finalSentence) {
+                    sentenceHistory.push(finalSentence); // 放進歷史紀錄
+                    
+                    // 如果歷史紀錄超過 3 句，把最舊的刪除，永遠只留最後 3 句
+                    if (sentenceHistory.length > 3) {
+                        sentenceHistory.shift(); 
+                    }
+                }
+            } else {
+                // 如果這句話還在講、還在變動
+                currentInterimText = event.results[i][0].transcript;
+            }
+        }
+
+        // --- 組合顯示畫面 ---
+        // 1. 先把歷史紀錄複製一份
+        let displayList = [...sentenceHistory];
+        
+        // 2. 如果目前有正在講的字，且歷史紀錄還有空間（少於3句），或是已經滿了需要替換
+        if (currentInterimText.trim() !== '') {
+            if (displayList.length >= 3) {
+                displayList.shift(); // 騰出空間給正在變動的這句
+            }
+            displayList.push(currentInterimText);
+        }
+
+        // 3. 用換行符號（\n）或空格把這三句話串起來，顯示在畫面上
+        if (displayList.length > 0) {
+            textDisplay.innerText = displayList.join('\n\n'); // 換兩行看起來比較舒適
+            textDisplay.style.color = '#000000';
+        }
+        
+        textDisplay.style.fontSize = slider.value + 'px';
+    };
+
+    recognition.onend = () => {
+        if (isListening) recognition.start(); 
+    };
+}
+
+btnStart.addEventListener('click', () => {
+    if (recognition && !isListening) {
+        recognition.start();
+        isListening = true;
+        btnStart.innerText = '聆聽中';
+        btnStart.style.backgroundColor = '#f44336';
+        textDisplay.innerText = '正在聆聽中，請開始說話...';
+        textDisplay.style.color = '#616161';
+        textDisplay.style.fontSize = slider.value + 'px';
+    }
+});
+
+btnStop.addEventListener('click', () => {
+    if (recognition && isListening) {
+        isListening = false;
+        recognition.stop();
+        btnStart.innerText = '開始';
+        btnStart.style.backgroundColor = '#4CAF50';
+    }
+});
+
+btnClear.addEventListener('click', () => {
+    isListening = false;
+    if (recognition) recognition.stop();
+    sentenceHistory = []; // 清空歷史句子
+    btnStart.innerText = '開始';
+    btnStart.style.backgroundColor = '#4CAF50';
+    textDisplay.innerText = '請按下「開始」並對著麥克風說話...';
+    textDisplay.style.color = '#616161';
+    textDisplay.style.fontSize = slider.value + 'px';
+});       
+    </script>
+</body>
+</html>
